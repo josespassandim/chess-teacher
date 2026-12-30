@@ -4,7 +4,23 @@ App de xadrez em português que se instala no telemóvel e funciona sem internet
 
 Não precisa de compilação. Serve-se tal como está, por exemplo com o GitHub Pages.
 
-Ao alterar qualquer ficheiro, muda também o nome da versão no início do `sw.js`. Sem isso, os telemóveis continuam com a versão antiga.
+## Alterar a app
+
+1. Edita os ficheiros na raiz: são os mesmos que o site serve.
+2. `node tools/testar.js` verifica regras, aberturas, desafios, finais e análise.
+3. `python3 tools/versao.py` atualiza a versão no `sw.js`. Sem isso, os telemóveis continuam com a versão antiga.
+4. Faz commit e push para `master`. O GitHub Pages publica sozinho.
+
+| Ficheiro | O que tem |
+|---|---|
+| `engine.js` | Regras do xadrez e adversário |
+| `app.js`, `index.html` | Interface e progresso |
+| `content.js`, `openings2.js` | Aberturas e temas |
+| `finals.js`, `puzzles.js` | Finais e desafios |
+| `review.js` | Classificação e explicação dos erros |
+| `sw.js` | Funcionamento sem internet |
+
+Os ids das aberturas e dos desafios estão no progresso guardado das pessoas: acrescentar é seguro, mudar ou retirar não.
 
 ## Créditos
 
