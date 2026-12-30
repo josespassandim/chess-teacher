@@ -14,11 +14,12 @@ const cl = c => c ? 'b' : 'w', cn = c => c === 'b' ? 'pretas' : 'brancas';
 const KEY = 'escola-xadrez-1';
 // pz e ln: [certos ou feitos, falhas ou sem erros, caixa de revisão, dia da próxima revisão, última vez]
 // fn: [vezes, 100 - melhor número de lances]; dy: dias com desafio do dia feito; rt: [nível em desafios, n]
-const S = { ep: 0, pz: {}, ln: {}, gm: {}, fn: {}, dy: {}, rt: null, nt: 'pt', game: null };
+const S = { ep: 0, pz: {}, ln: {}, gm: {}, fn: {}, dy: {}, rt: null, nt: 'pt', game: null, hist: [] };
+const KEEP = 20; // partidas guardadas neste aparelho, para analisar
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY)) || {}); } catch {}
 let cloud = null, cTimer = 0, cBusy = false, cDirty = false;
 const part = () => ({ ep: S.ep, pz: S.pz, ln: S.ln, gm: S.gm, fn: S.fn, dy: S.dy, rt: S.rt });
-const wipe = () => { S.pz = {}; S.ln = {}; S.gm = {}; S.fn = {}; S.dy = {}; S.rt = null; };
+const wipe = () => { S.pz = {}; S.ln = {}; S.gm = {}; S.fn = {}; S.dy = {}; S.rt = null; S.hist = []; };
 const today = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5);
 const GAP = [0, 1, 3, 7, 16, 35, 80]; // dias até à próxima revisão, por caixa
 // Converte o progresso da fase 1, que só tinha dois contadores
@@ -194,6 +195,7 @@ const listMoves = (el, sans, cur, stm0 = 0) => {
 // ---------- Jogar ----------
 let G = S.game || { moves: [], level: 2, side: 'w', done: false }, view = -1, think = 0, gFlip = false, gNote = '', gArrow = [];
 try { G.moves.forEach((u, i) => { if (!replay(G.moves.slice(0, i)).fromUci(u)) throw 0; }); } catch { G = { moves: [], level: 2, side: 'w', done: false }; }
+if (!Array.isArray(S.hist)) S.hist = [];
 if (G.end && (typeof G.end.win !== 'number' || !['desististe', 'por acordo'].includes(G.end.why))) G.end = null;
 const bPlay = new Board($('bPlay'), (m, dragged) => { gMove(bPlay.P.uci(m), !dragged); gReply(); });
 
@@ -211,6 +213,13 @@ function gMove(u, anim = true) { G.moves.push(u); S.game = G; view = -1; gNote =
 function gEnd(P) {
   const r = G.end || P.result(); if (!r) return null;
   if (!G.done) { G.done = true; S.game = G; inc('gm', G.level, r.win < 0 ? 1 : cl(r.win) === G.side ? 0 : 2, 3); }
+  // Guarda a partida acabada; se for a mesma, continuada depois de voltar atrás, substitui-a
+  const w = r.win < 0 ? 0 : cl(r.win) === G.side ? 1 : -1, k = S.hist.findIndex(h => h.id === G.id), old = S.hist[k];
+  if (!old || old.moves.join() !== G.moves.join() || old.w !== w) {
+    G.id ||= Date.now(); const h = { id: G.id, moves: G.moves.slice(), level: G.level, side: G.side, w, why: r.why };
+    if (old) S.hist[k] = h; else S.hist = [h, ...S.hist].slice(0, KEEP);
+    S.game = G; save(false);
+  }
   return r;
 }
 const WHY = {
@@ -257,7 +266,7 @@ function gPaint(anim = false) {
   const op = gOpening(), sub = op ? `<p class="old">Abertura: ${op}</p>` : '';
   let h;
   if (!live) h = `<p>Estás a rever o lance ${(at + 1) >> 1}. Toca no último lance para voltar à partida.</p>`;
-  else if (r) h = `<p class="${r.win < 0 ? '' : cl(r.win) === G.side ? 'ok' : 'no'}">${r.win < 0 ? 'Empate' : cl(r.win) === G.side ? 'Ganhaste!' : 'Perdeste'}${r.why === 'por acordo' ? ' ' : ': '}${r.why}.</p><p>${WHY[r.why] ? WHY[r.why] : r.win >= 0 && cl(r.win) !== G.side ? 'Volta atrás e tenta outro caminho, ou começa de novo.' : 'Toca nos lances para rever a partida.'}</p>`;
+  else if (r) h = `<p class="${r.win < 0 ? '' : cl(r.win) === G.side ? 'ok' : 'no'}">${r.win < 0 ? 'Empate' : cl(r.win) === G.side ? 'Ganhaste!' : 'Perdeste'}${r.why === 'por acordo' ? ' ' : ': '}${r.why}.</p><p>${WHY[r.why] ? WHY[r.why] : r.win >= 0 && cl(r.win) !== G.side ? 'Volta atrás e tenta outro caminho, ou começa de novo.' : 'Toca nos lances para rever a partida.'}</p>${n > 7 ? '<button type="button" class="btn go" data-an style="margin-top:10px;width:100%">Analisar a partida</button>' : ''}`;
   else if (gNote) h = `<p>${gNote}</p>`;
   else if (think) h = `<p>${LV[G.level - 1][0]} está a pensar…</p>${sub}`;
   else h = `<p>${P.inCheck() ? '<span class="no">Xeque!</span> Tens de proteger o rei.' : n < 2 ? 'É a tua vez. Toca numa peça para veres onde pode ir, ou arrasta-a.' : 'É a tua vez.'}</p>${gWarn(P) || sub}`;
@@ -598,6 +607,159 @@ $('pBtns').onclick = e => {
 };
 $('pChips').onclick = e => { const b = e.target.closest('button'); if (b) { const x = $('pChips').scrollLeft; mode = b.dataset.t; pNext(); $('pChips').scrollLeft = x; } };
 
+// ---------- Análise da partida ----------
+// O Stockfish corre à parte, num Worker próprio, e fala por texto (protocolo UCI). Se não estiver disponível, usa-se o motor da app.
+let sfw = null, sfCb = null, sfOut = false;
+const sfStart = () => sfw || sfOut ? Promise.resolve(sfw) : new Promise(ok => {
+  let w; const end = v => { clearTimeout(t); sfw = v; if (!v) { sfOut = true; w?.terminate(); } ok(v); }, t = setTimeout(() => end(null), 25000);
+  try {
+    w = new Worker('stockfish.js'); w.onerror = e => { e.preventDefault?.(); if (sfw) { sfw = null; sfCb?.(null); } else end(null); };
+    w.onmessage = e => { const l = String(e.data); if (l === 'uciok') { w.postMessage('setoption name Hash value 16'); w.postMessage('isready'); } else if (l === 'readyok' && !sfw) end(w); else sfCb?.(l); };
+    w.postMessage('uci');
+  } catch { end(null); }
+});
+let sfLine = Promise.resolve(); // um pedido de cada vez
+const evalAt = (moves, ms = 450) => sfLine = sfLine.catch(() => {}).then(() => evalNow(moves, ms));
+async function evalNow(moves, ms) { // { e: avaliação vista das brancas, p: melhor variante }
+  const P = replay(moves), s = P.stm ? -1 : 1, r = P.result();
+  if (r && (r.win >= 0 || !P.legal().length || r.why === 'material insuficiente')) return { e: r.win < 0 ? 0 : r.win ? -1e5 : 1e5, p: [] };
+  if (await sfStart()) {
+    const got = await new Promise(ok => {
+      let v = 0, pv = [];
+      sfCb = l => {
+        if (l === null) return ok(null);
+        const m = l.match(/score (cp|mate) (-?\d+).* pv (.+)/);
+        if (m) { v = m[1] === 'mate' ? Math.sign(m[2]) * (1e5 - Math.abs(m[2])) : +m[2]; pv = m[3].trim().split(' '); }
+        else if (l.startsWith('bestmove')) { sfCb = null; ok({ e: v * s || 0, p: pv.slice(0, 10) }); }
+      };
+      sfw.postMessage('position startpos moves ' + moves.join(' ')); sfw.postMessage(`go depth 15 movetime ${ms}`);
+    });
+    if (got) return got;
+  }
+  const q = await ask({ start: START, moves, ms: 350 }), v = q.score || 0, n = Math.ceil((30000 - Math.abs(v)) / 2);
+  return { e: (Math.abs(v) > 29000 ? Math.sign(v) * (1e5 - n) : v) * s || 0, p: q.move ? [q.move] : [] };
+}
+const CAT = { bl: ['??', 'Erro grave', 'Erros graves'], er: ['?', 'Erro', 'Erros'], im: ['?!', 'Imprecisão', 'Imprecisões'] };
+let R = null;
+const bAn = new Board($('bAn'), (m, dragged) => aTry(m, dragged));
+function theoryAt(moves) { // linha principal que ainda segue esta posição
+  const l = LINES.find(x => x.kind === 'main' && x.uci.length > moves.length && moves.every((u, i) => x.uci[i] === u));
+  return l ? { l, name: `${l.op.name}, ${plain(l.name)}`, san: l.san[moves.length] } : null;
+}
+const inTheory = moves => LINES.some(x => x.kind === 'main' && x.uci.length >= moves.length && moves.every((u, i) => x.uci[i] === u));
+async function openReview(g) {
+  if (!g || !g.moves.length) return;
+  const me = R = { g, e: g.an?.e.slice() || [], p: g.an?.p.slice() || [], i: -1, J: null, alt: false, tr: null };
+  if (location.hash === '#analise') route(); else location.hash = 'analise';
+  const n = g.moves.length;
+  for (let k = me.e.length; k <= n; k++) {
+    if (R !== me) return;
+    aPaint(false);
+    const x = await evalAt(g.moves.slice(0, k)); if (R !== me) return;
+    me.e.push(x.e); me.p.push(x.p);
+  }
+  if (R !== me) return;
+  g.an = { e: me.e, p: me.p.map(p => p.slice(0, 8)) };
+  aJudge(); const h = S.hist.find(x => x.id === g.id); if (h) { h.an = g.an; h.acc = me.acc[g.side === 'w' ? 0 : 1]; }
+  save(false); aPaint(false);
+}
+function aJudge() {
+  const { moves } = R.g, P = new Position(), acc = [[], []];
+  R.J = moves.map((u, k) => {
+    const m = P.fromUci(u), c = P.stm, fen = P.fen(), san = P.san(m), same = R.p[k][0] === u, book = inTheory(moves.slice(0, k + 1));
+    const j = Review.judge(R.e[k], R.e[k + 1], c, same || book); acc[c].push(j.acc);
+    const b = R.p[k][0] && P.fromUci(R.p[k][0]), o = { ...j, u, c, fen, san, book, same, best: b ? P.san(b) : '' };
+    if (j.cat) { const th = theoryAt(moves.slice(0, k)); o.x = Review.explain({ fen, u, b: R.e[k], a: R.e[k + 1], pb: R.p[k], pa: R.p[k + 1], theory: th }); if (o.x.th === 'theory') o.line = th.l; }
+    P.make(m); return o;
+  });
+  R.acc = acc.map(a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : 0);
+}
+const mine = j => cl(j.c) === R.g.side;
+const bad = () => { const f = c => R.J.map((j, k) => c(j) ? k + 1 : 0).filter(Boolean), a = f(j => mine(j) && (j.cat === 'bl' || j.cat === 'er')); return a.length ? a : f(j => mine(j) && j.cat); };
+// O que treinar a seguir, pela gravidade dos teus erros
+function advice() {
+  const w = {}, out = [];
+  for (const j of R.J) if (mine(j) && j.x?.th && THEMES[j.x.th]) w[j.x.th] = (w[j.x.th] || 0) + j.drop;
+  for (const [t] of Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 2)) out.push([`Desafios: ${THEMES[t][0]}`, 't:' + t]);
+  const l = R.J.find(j => mine(j) && j.line)?.line; if (l) out.push([`Abertura: ${plain(l.name)}`, 'l:' + l.id]);
+  // finais básicos que não acabaram em vitória
+  const me = R.g.side === 'w' ? 0 : 8, P = replay(R.g.moves), pc = [...P.b].filter(Boolean), his = pc.filter(p => (p & 8) !== me && (p & 7) !== 6), my = pc.filter(p => (p & 8) === me && (p & 7) !== 6).map(p => p & 7), won = P.result()?.win === (me ? 1 : 0);
+  if (!won && !his.length && my.length) { const f = my.filter(x => x === 4).length > 1 ? 'torres' : my.includes(5) ? 'dama' : my.includes(4) ? 'torre' : my.includes(1) ? 'peao' : ''; if (f) out.unshift([`Final: ${FINALS.find(x => x.id === f).name}`, 'f:' + f]); }
+  return out.slice(0, 3);
+}
+function aGraph() {
+  const n = R.g.moves.length, W = 300, H = 60, y = v => (H / 2 - Review.chance(v) / 100 * (H / 2 - 2)).toFixed(1), x = k => (n ? k / n * W : 0).toFixed(1);
+  const dots = R.J ? R.J.map((j, k) => mine(j) && (j.cat === 'bl' || j.cat === 'er') ? `<circle cx="${x(k + 1)}" cy="${y(R.e[k + 1])}" r="4" fill="${j.cat === 'bl' ? '#d9372c' : '#e07a00'}" stroke="#fff" stroke-width="1.2"/>` : '').join('') : '';
+  $('aGraph').innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Vantagem ao longo da partida"><path d="M0 0h${W}v${H}H0z" fill="#14213f"/>${R.e.length ? `<path d="M0 ${H}V${y(R.e[0])}${R.e.map((v, k) => `L${x(k)} ${y(v)}`).join('')}V${H}z" fill="#f6f1e1"/>` : ''}<path d="M0 ${H / 2}H${W}" stroke="#8a97b8" stroke-dasharray="3 3"/>${dots}${R.i >= 0 ? `<path d="M${x(R.i)} 0V${H}" stroke="#f5bd2f" stroke-width="2.5"/>` : ''}</svg>`;
+}
+function aPaint(anim) {
+  const { g, J, i } = R, n = g.moves.length, sum = i < 0, at = sum ? n : i, j = !sum && i ? J?.[i - 1] : null, tr = R.tr, back = R.alt || tr;
+  const mv = tr ? tr.moves : g.moves.slice(0, back ? at - 1 : at), P = replay(mv), last = mv.length ? replay(mv.slice(0, -1)).fromUci(mv[mv.length - 1]) : 0;
+  const best = j && R.p[i - 1][0], rep = j?.x?.ar === 'reply' && R.p[i][0], ar = u => [[sq(u), sq(u.slice(2))]];
+  bAn.set(P, { last, anim, flip: g.side === 'b', can: tr && !tr.done && !tr.busy ? g.side : null, arrows: tr ? tr.arrows : R.alt && best ? ar(best) : rep ? ar(rep) : [] });
+  const ev = R.e[back ? at - 1 : at], num = k => `${(k + 1) >> 1}${k % 2 ? '.' : '…'}`;
+  $('aWho').innerHTML = `<span>${sum ? 'Posição final' : !i ? 'Posição inicial' : tr ? 'Encontra melhor' : R.alt ? 'O melhor lance' : `${num(i)} ${fmt(g.sans[i - 1])}`}</span><span class="cap">${ev === undefined || tr && !tr.done ? '' : Review.lead(ev)}</span>`;
+  aGraph();
+  let h = '', b = '';
+  if (!J) h = `<p><b>A analisar a partida…</b> Lance ${Math.min(n, R.e.length + 1)} de ${n}.</p><div class="meter"><i style="width:${R.e.length / (n + 1) * 100}%"></i></div>`;
+  else if (sum) {
+    const me = g.side === 'w' ? 0 : 1, cnt = (c, k) => J.filter(q => q.c === c && q.cat === k).length, bd = bad(), ad = advice();
+    h = `<table class="res"><thead><tr><th></th><th>Tu</th><th>${LV[g.level - 1][0]}</th></tr></thead><tbody><tr><td>Precisão</td><td><b>${R.acc[me]}%</b></td><td>${R.acc[1 - me]}%</td></tr>${['bl', 'er', 'im'].map(k => `<tr><td>${CAT[k][2]}</td><td><b>${cnt(me, k)}</b></td><td>${cnt(1 - me, k)}</td></tr>`).join('')}</tbody></table>${bd.length ? '' : '<p>Sem erros a apontar. Boa partida!</p>'}`;
+    if (ad.length) h += `<p style="margin-top:12px"><b>O que treinar a seguir</b></p><div class="row" style="margin-top:6px">${ad.map(([t, k]) => `<button type="button" class="btn" data-go="${k}">${t}</button>`).join('')}</div>`;
+    b = (bd.length ? B('err', 'Ver os meus erros', 1) : '') + B('first', 'Rever desde o início', !bd.length);
+  } else if (tr) {
+    h = `<p>${tr.msg}</p>`;
+    b = tr.done ? B('play', 'Jogar a partir daqui') + (bad().some(k => k > i) ? B('err', 'Próximo erro', 1) : B('sum', 'Resumo', 1)) : B('show', 'Mostrar o melhor') + B('quit', 'Voltar à análise');
+  } else {
+    if (!i) h = '<p>Início da partida. Avança lance a lance, ou salta para os teus erros.</p>';
+    else if (j.cat) h = `<p><span class="${j.cat === 'im' ? '' : 'no'}"><b>${fmt(j.san)}${CAT[j.cat][0]} ${CAT[j.cat][1]}.</b></span> ${txt(j.x.t)}</p>${j.best && !j.x.t.includes(`{${j.best}}`) ? `<p>Melhor: <b>${fmt(j.best)}</b>.</p>` : ''}`;
+    else h = `<p><b>${fmt(j.san)}</b> ${j.book ? 'é teoria.' : j.same ? '<span class="ok">é o melhor lance.</span>' : `é um bom lance.${j.best ? ` O motor preferia <b>${fmt(j.best)}</b>.` : ''}`}</p>`;
+    if (j?.cat) b = (mine(j) ? B('try', 'Tentar outro lance', 1) : '') + B('alt', R.alt ? 'Ver o que joguei' : 'Mostrar o melhor').replace('Ver o que joguei', mine(j) ? 'Ver o que joguei' : 'Ver o lance jogado');
+  }
+  $('aSay').innerHTML = h; $('aBtns').innerHTML = b; $('aBtns').hidden = !b;
+  $('aNav').hidden = !J || !!tr || sum; const nx = J && bad().find(k => k > i); $('aMid').textContent = nx ? 'Próximo erro' : 'Resumo'; $('aMid').className = 'btn' + (nx && !(j?.cat && mine(j)) ? ' go' : ''); $('aPrev').disabled = sum || i <= 0; $('aNext').disabled = sum || i >= n;
+  $('aMoves').hidden = !J || sum || !!tr;
+  if (J) { listMoves($('aMoves'), g.sans.map((s, k) => s + (J[k].cat ? CAT[J[k].cat][0] : '')), i - 1); }
+}
+const aGo = (i, anim) => { R.i = i; R.alt = false; R.tr = null; aPaint(anim); scrollTo(0, 0); };
+async function aTry(m, dragged) { // tentar outro lance no lugar do erro
+  const me = R, tr = R.tr, k = R.i - 1, j = R.J[k], base = R.g.moves.slice(0, k), P = replay(base), u = P.uci(m), sn = fmt(P.san(m));
+  tr.moves = [...base, u]; tr.arrows = []; tr.busy = true; tr.msg = `A verificar <b>${sn}</b>…`; aPaint(!dragged);
+  const same = u === R.p[k][0], x = same ? null : await evalAt(tr.moves, 600); if (R !== me || R.tr !== tr) return;
+  tr.busy = false;
+  const d = same ? 0 : Review.judge(R.e[k], x.e, j.c, false).drop;
+  if (d < 10) { tr.done = true; tr.ok = [...base, u]; tr.msg = same ? `<span class="ok">Certo!</span> <b>${sn}</b> é o melhor lance.` : `<span class="ok">Boa!</span> <b>${sn}</b> também resolve. O motor preferia <b>${fmt(j.best)}</b>.`; }
+  else { tr.moves = base; tr.msg = `<span class="no">${u === j.u ? `${sn} foi o que jogaste.` : d < j.drop - 10 ? `${sn} é melhor do que o que jogaste, mas há mais forte.` : `${sn} ainda não resolve.`}</span> Tenta outra vez.`; }
+  aPaint(false);
+}
+$('aBtns').onclick = e => {
+  const a = e.target.closest('button')?.dataset.a, k = R.i - 1;
+  if (a === 'err') aGo(bad().find(x => x > R.i) ?? bad()[0], false);
+  if (a === 'first') aGo(0, false);
+  if (a === 'sum') aGo(-1, false);
+  if (a === 'alt') { R.alt = !R.alt; aPaint(false); }
+  if (a === 'try') { R.tr = { moves: R.g.moves.slice(0, k), arrows: [], done: false, busy: false, msg: `Jogaste <b>${fmt(R.J[k].san)}</b>. O que jogavas agora?` }; aPaint(false); scrollTo(0, 0); }
+  if (a === 'quit') aGo(R.i, false);
+  if (a === 'show') { const u = R.p[k][0], t = R.tr; t.moves = R.g.moves.slice(0, k); t.busy = false; t.done = true; t.arrows = [[sq(u), sq(u.slice(2))]]; t.ok = t.moves; t.msg = `O melhor era <b>${fmt(R.J[k].best)}</b>.`; aPaint(false); }
+  if (a === 'play') { const g = R.g, mv = R.tr.ok; R = null; newGame(g.level, g.side, mv); location.hash = 'jogar'; }
+};
+$('aSay').onclick = e => {
+  const d = e.target.closest('[data-go]')?.dataset.go; if (!d) return; const [k, v] = [d[0], d.slice(2)];
+  if (k === 't') { mode = v; pNext(); location.hash = 'desafios'; return; }
+  location.hash = 'aberturas';
+  if (k === 'f') finStart(FINALS.find(f => f.id === v), 'ver');
+  else { const l = lineBy(v); op = l.op; side = R.g.side; startLine(l, 'ver'); }
+};
+$('aPrev').onclick = () => aGo(R.i - 1, false); $('aNext').onclick = () => aGo(R.i + 1, true); $('aMid').onclick = () => aGo(bad().find(k => k > R.i) ?? -1, false);
+$('aMoves').onclick = e => { const b = e.target.closest('button'); if (b) aGo(+b.dataset.i + 1, false); };
+$('aGraph').onclick = e => { if (!R.J) return; const r = $('aGraph').getBoundingClientRect(); aGo(Math.round((e.clientX - r.left) / r.width * R.g.moves.length), false); };
+$('aBack').onclick = () => {
+  if (R?.J && R.i >= 0) return aGo(R.tr ? R.i : -1, false); // primeiro volta ao resumo, só depois sai
+  const from = R?.from; R = null; location.hash = from || 'jogar'; };
+const sansOf = moves => { const P = new Position(); return moves.map(u => { const m = P.fromUci(u), s = P.san(m); P.make(m); return s; }); };
+const reviewGame = (g, from) => { openReview({ ...g, moves: g.moves.slice(), sans: sansOf(g.moves) }); if (R) R.from = from; };
+$('gSay').addEventListener('click', e => { if (e.target.closest('[data-an]')) { const h = S.hist.find(x => x.id === G.id); reviewGame({ id: G.id, moves: G.moves, side: G.side, level: G.level, an: h?.an }, 'jogar'); } });
+
 // ---------- Progresso ----------
 let sure = false;
 function badges() { for (const [id, n] of [['nbA', dueLines().length], ['nbD', duePuz().length]]) { $(id).hidden = !n; $(id).textContent = n > 99 ? '99+' : n; $(id).setAttribute('aria-label', n + ' para rever'); } }
@@ -613,7 +775,8 @@ function progress() {
   <section class="sec"><h2>Finais</h2>${FINALS.map(f => `<div class="stat"><span>${f.name}</span><span></span><span>${S.fn[f.id] ? `melhor: ${100 - S.fn[f.id][1]} lances` : 'por conseguir'}</span></div>`).join('')}</section>
   <section class="sec"><h2>Desafios</h2>${bar('<b>Todos</b>', ok, PZ.length)}${Object.entries(THEMES).map(([k, v]) => { const x = PZ.filter(p => p.th === k); return bar(v[0], x.filter(clean).length, x.length); }).join('')}</section>
   <section class="sec"><h2>Aberturas</h2>${bar('<b>Todas</b>', tr, JOBS.length)}${OPENINGS.map(o => { const j = jobs(o); return bar(o.name, j.filter(k => S.ln[k]?.[0]).length, j.length); }).join('')}</section>
-  <section class="sec"><h2>Partidas</h2>${gm.length ? gm.map(([n, r]) => `<div class="stat"><span>${n}</span><span></span><span>${r[0]} V · ${r[1]} E · ${r[2]} D</span></div>`).join('') : '<p>Ainda não acabaste nenhuma partida. A primeira aparece aqui.</p>'}</section>
+  <section class="sec"><h2>Partidas</h2>${gm.length ? gm.map(([n, r]) => `<div class="stat"><span>${n}</span><span></span><span>${r[0]} V · ${r[1]} E · ${r[2]} D</span></div>`).join('') : '<p>Ainda não acabaste nenhuma partida. A primeira aparece aqui.</p>'}
+  ${S.hist.length ? `<div class="lines"><div>${S.hist.map(h => `<button type="button" data-h="${h.id}"><span><b>${h.w > 0 ? 'Vitória' : h.w < 0 ? 'Derrota' : 'Empate'} contra ${LV[h.level - 1][0]}</b><small>${new Date(h.id).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' })}, ${(h.moves.length + 1) >> 1} lances com as ${cn(h.side)}</small></span><em class="${h.acc ? 'done' : ''}">${h.acc ? h.acc + '% de precisão' : 'Analisar'}</em></button>`).join('')}</div></div>` : ''}</section>
   <section class="sec"><h2>Definições</h2><div><span class="lab">Notação dos lances</span><div class="seg"><button type="button" data-n="pt" aria-pressed="${S.nt === 'pt'}">Portuguesa (Cf3)</button><button type="button" data-n="en" aria-pressed="${S.nt === 'en'}">Inglesa (Nf3)</button></div></div>
   ${window.PWA ? `<p>${PWA.waiting ? 'Há uma versão nova da app.' : PWA.ready ? '<span style="color:var(--ok);font-weight:700">Pronta a usar sem internet.</span>' : 'A guardar a app para usar sem internet…'}</p>${PWA.waiting ? '<button type="button" class="btn go" data-update>Atualizar agora</button>' : ''}` : ''}
   <details><summary>Passar o progresso para outro aparelho</summary><div style="display:grid;gap:10px;padding-top:10px"><p>Copia o código aqui e cola-o na app do outro aparelho. O progresso junta-se, não se apaga.</p>
@@ -621,10 +784,11 @@ function progress() {
   <label class="lab" for="codeIn" style="margin:0">Colar um código</label><textarea id="codeIn" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="EX1.…"></textarea>
   <button type="button" class="btn" data-paste>Juntar este progresso</button><p id="codeMsg" aria-live="polite"></p></div></details>
   <button type="button" class="btn" data-reset>${sure ? 'Toca outra vez para apagar tudo' : 'Apagar o progresso'}</button>
-  <p style="font-size:14px;color:var(--soft)">Problemas: base aberta do Lichess (CC0). Desenho das peças: Colin M.L. Burnett.</p></section></div>`;
+  <p style="font-size:14px;color:var(--soft)">Problemas: base aberta do Lichess (CC0). Desenho das peças: Colin M.L. Burnett. Análise: Stockfish 19 (GPLv3).</p></section></div>`;
 }
 $('t-progresso').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.h) return reviewGame(S.hist.find(h => h.id === +b.dataset.h), 'progresso');
   const note = t => { $('codeMsg').textContent = t; };
   if ('update' in b.dataset) { PWA.waiting.postMessage('go'); b.disabled = true; return; }
   if ('copy' in b.dataset) {
@@ -645,7 +809,7 @@ $('t-progresso').onclick = e => {
 };
 
 // ---------- Navegação ----------
-const TABS = ['jogar', 'aberturas', 'desafios', 'progresso'];
+const TABS = ['jogar', 'aberturas', 'desafios', 'progresso', 'analise'];
 let tab = '';
 function paintAll() {
   badges();
@@ -653,11 +817,12 @@ function paintAll() {
   if (tab === 'aberturas') { if (F) finPaint(false); else if (T) tPaint(false); else if (op) opView(); else opHome(); }
   if (tab === 'desafios') { if (Q) pPaint(false); else pNext(); }
   if (tab === 'progresso') { sure = false; progress(); }
+  if (tab === 'analise') aPaint(false);
 }
 function route() {
-  const h = location.hash.slice(1), again = h === tab; tab = TABS.includes(h) ? h : 'jogar';
+  const h = location.hash.slice(1), again = h === tab; tab = TABS.includes(h) && (h !== 'analise' || R) ? h : 'jogar';
   for (const t of TABS) $('t-' + t).hidden = t !== tab;
-  document.querySelectorAll('nav a').forEach(a => a.getAttribute('href') === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  document.querySelectorAll('nav a').forEach(a => a.getAttribute('href') === '#' + (tab === 'analise' ? R.from || 'jogar' : tab) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (!again) scrollTo(0, 0);
   paintAll();
 }

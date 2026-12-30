@@ -121,6 +121,11 @@ nav a[aria-current]{color:var(--blue);box-shadow:inset 0 3px 0 var(--sun)}
 .due{display:flex;align-items:center;gap:12px;background:var(--sun);color:#10214a;border-radius:14px;padding:12px 14px}.due p{flex:1;font-weight:600;line-height:1.3}.due .btn{background:#10214a;border-color:#10214a;color:#fff}
 .week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:end;height:130px;text-align:center;font-size:13px}
 .week div{display:flex;flex-direction:column;justify-content:flex-end;height:100%;gap:3px}.week i{display:block;background:var(--blue);border-radius:4px 4px 0 0;min-height:3px}
+#aGraph svg{display:block;width:100%;height:56px;border-radius:8px;cursor:pointer}
+.anav{display:grid;grid-template-columns:1fr 1.6fr 1fr;gap:8px}.anav .btn{display:grid;place-items:center}.anav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:759px){#t-analise .stage{--bw:min(100vw,calc(100dvh - 432px),620px)}}
+.res{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.res th{font-weight:600;color:var(--soft);font-size:14px;text-align:right}.res td{padding:3px 0;text-align:right}.res td:first-child{text-align:left}
+.coach .btn{background:var(--bg)}.coach .btn.go{background:var(--blue)}
 .meter{height:8px;border-radius:4px;background:var(--zone);overflow:hidden}.meter i{display:block;height:100%;background:var(--blue)}
 .plans{padding-left:20px;margin:6px 0 0}.plans li{margin:3px 0}
 .lines button{display:flex;gap:12px;align-items:center;width:100%;min-height:60px;padding:10px 0;border:0;border-bottom:1.5px solid var(--line);background:none;text-align:left}
@@ -149,7 +154,7 @@ select{width:100%;min-height:46px;border-radius:10px;border:1.5px solid var(--li
 /* Só na versão instalada: respeitar o entalhe e a barra do sistema */
 .stage,.head:not(.wrap),#opPage>.field{padding-top:env(safe-area-inset-top,0px)}
 .head:not(.wrap){padding-top:calc(18px + env(safe-area-inset-top,0px))}
-@media(max-width:759px){.stage{--bw:min(100vw,calc(100dvh - 382px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)),620px)}}
+@media(max-width:759px){.stage{--bw:min(100vw,calc(100dvh - 382px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)),620px)}#t-analise .stage{--bw:min(100vw,calc(100dvh - 432px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)),620px)}}
 .tab{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 </style>
 </head>
@@ -207,6 +212,21 @@ select{width:100%;min-height:46px;border-radius:10px;border:1.5px solid var(--li
   </section>
 </main>
 
+<main id="t-analise" class="tab split" hidden>
+  <section class="field stage">
+    <div class="bar"><button class="icon" id="aBack" aria-label="Sair da análise"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Análise</h1></div>
+    <div class="board" id="bAn"></div>
+    <div class="who" id="aWho"></div>
+  </section>
+  <section class="panel">
+    <div class="anav" id="aNav"><button class="btn" id="aPrev" aria-label="Lance anterior"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button class="btn" id="aMid"></button><button class="btn" id="aNext" aria-label="Lance seguinte"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
+    <div class="coach" id="aSay" aria-live="polite"></div>
+    <div class="row" id="aBtns"></div>
+    <div id="aGraph"></div>
+    <div class="moves" id="aMoves"></div>
+  </section>
+</main>
+
 <main id="t-progresso" class="tab" hidden></main>
 
 <nav aria-label="Secções">
@@ -242,7 +262,7 @@ if ('serviceWorker' in navigator) {
     if (r.waiting && had) { PWA.waiting = r.waiting; tell(); }
     r.addEventListener('updatefound', () => { const w = r.installing; w.addEventListener('statechange', () => { if (w.state === 'installed' && had) { PWA.waiting = w; tell(); } }); });
   }).catch(() => {});
-  navigator.serviceWorker.ready.then(() => { PWA.ready = true; tell(); });
+  navigator.serviceWorker.ready.then(() => { PWA.ready = true; tell(); navigator.serviceWorker.controller?.postMessage('motor'); });
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) location.reload(); had = true; });
   try { navigator.storage?.persist?.(); } catch {}
 }
@@ -253,6 +273,7 @@ if ('serviceWorker' in navigator) {
 <script src="openings2.js"></script>
 <script src="finals.js"></script>
 <script src="puzzles.js"></script>
+<script src="review.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
