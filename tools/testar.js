@@ -23,9 +23,12 @@ for (const [id, th, , fen, mv] of PUZZLES) { const P = new Position(fen); ok(THE
   if (/mate/i.test(th)) ok(P.inCheck() && !P.legal().length, id + ' não é mate'); }
 
 // 4. Finais: setas legais e posições de treino que se ganham
-for (const f of FINALS) { for (const [fen, u] of f.steps) if (u) ok(new Position(fen).fromUci(u), `${f.id} ${u}`);
+for (const f of FINALS) { for (const [fen, u] of f.steps) {
+    const P = new Position(fen); ok(P.fen().split(' ')[0] === fen.split(' ')[0] && !P.inCheck(P.stm ^ 1), `${f.id} ${fen}`);
+    for (const k of u.split(' ')) if (k.length === 4) ok(P.fromUci(k), `${f.id} ${k}`); }
   for (const s of f.starts) {
-    ok(!new Position(s).inCheck(1), s + ' ilegal');
+    const P0 = new Position(s); ok(!P0.inCheck(P0.stm ^ 1), s + ' ilegal');
+    if (f.sf) continue; // estes jogam-se contra o Stockfish
     // numa máquina lenta o motor pode precisar de mais tempo para ganhar
     const wins = ms => { const P = new Position(s); let n = 0;
       while (!P.result() && n < 100 && !(f.goal === 'promo' && !P.stm && [...P.b].some(x => x === 5 || x === 4))) { P.make(best(P, ms).m); n++; }

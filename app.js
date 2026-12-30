@@ -128,7 +128,8 @@ class Board {
     this.el.querySelector('.promo')?.remove(); this.drop(); this.draw();
     if (last && anim && !calm.matches) {
       const a = this.cell(FROM(last)), b = this.cell(TO(last)), v = b.querySelector('svg');
-      v?.animate([{ transform: `translate(${a.offsetLeft - b.offsetLeft}px,${a.offsetTop - b.offsetTop}px)` }, { transform: 'none' }], { duration: 170, easing: 'ease-out' });
+      const an = v?.animate([{ transform: `translate(${a.offsetLeft - b.offsetLeft}px,${a.offsetTop - b.offsetTop}px)` }, { transform: 'none' }], { duration: 170, easing: 'ease-out' });
+      if (an) { b.style.zIndex = 3; an.onfinish = an.oncancel = () => { b.style.zIndex = ''; }; } // por cima das casas vizinhas
     }
   }
   draw() {
@@ -351,7 +352,7 @@ function opHome() {
   const n = dueLines().length;
   const card = id => { const o = OPENINGS.find(x => x.id === id), j = jobs(o), d = j.filter(k => S.ln[k]?.[0]).length;
     return `<button type="button" class="op" data-id="${id}">${mini(replay(o.lines[0].uci.slice(0, { carokann: 4, francesa: 4, indiarei: 6 }[id] || o.n)), o.side === 'b')}<div><h2>${o.name}</h2><p>${txt(o.first)}</p><span class="tag">${d} de ${j.length} treinos</span></div></button>`; };
-  const fin = f => `<button type="button" class="op" data-f="${f.id}">${mini(new Position(f.steps[0][0]))}<div><h2>${f.name}</h2><p>${f.say}</p><span class="tag">${S.fn[f.id] ? `Conseguido ${S.fn[f.id][0]}× · melhor: ${100 - S.fn[f.id][1]} lances` : 'Por conseguir'}</span></div></button>`;
+  const fin = f => `<button type="button" class="op" data-f="${f.id}">${mini(new Position(f.steps[0][0]))}<div><h2>${f.name}</h2><p>${f.say}</p><span class="tag">${S.fn[f.id] ? `Conseguido ${S.fn[f.id][0]}×${f.goal === 'empate' ? '' : ` · melhor: ${100 - S.fn[f.id][1]} lances`}` : 'Por conseguir'}</span></div></button>`;
   const les = l => `<button type="button" class="op" data-c="${l.id}">${mini(new Position(l.steps[0].fen || l.steps[0][0]))}<div><h2>${l.name}</h2><p>${l.say}</p><span class="tag${S.cs[l.id] ? ' done' : ''}">${S.cs[l.id] ? 'Feita' : `${l.steps.length} passos`}</span></div></button>`;
   const INTRO = { ab: 'Onze aberturas, treinadas dos dois lados. O que aprendes volta para rever, cada vez mais espaçado.', es: 'O que fazer quando não há nada para ganhar já. Doze lições curtas, com exercícios no tabuleiro.', fi: 'Poucas peças, muita precisão. Uns ganham-se, outros salvam-se.' };
   $('opList').innerHTML = `<div class="field head"><div class="wrap"><h1>Aprender</h1><p>${INTRO[shelf]}</p></div></div>
@@ -508,15 +509,32 @@ function cBtn(a) {
 // ---------- Finais ----------
 function finStart(f, mode) {
   clearTimeout(tTimer); T = null; C = null; const again = F?.f === f ? F.k + 1 : Math.random() * f.starts.length | 0;
-  F = { f, mode, i: 0, k: again, start: f.starts[again % f.starts.length], moves: [], help: false, busy: false, end: null, arrows: [], msg: '' };
-  show3('trainer'); $('tMode').hidden = false; scrollTo(0, 0); finPaint(false);
+  F = { f, mode, side: f.side || 'w', i: 0, k: again, start: f.starts[again % f.starts.length], moves: [], help: false, busy: false, end: null, arrows: [], msg: '' };
+  show3('trainer'); $('tMode').hidden = false; scrollTo(0, 0); finBegin();
 }
-const finN = () => Math.ceil(F.moves.length / 2);
-function finCheck(P, replied) { // devolve o fim do treino, se houver
-  const r = P.result();
-  if (r) return r.win === 0 ? { ok: true, t: 'Xeque-mate' } : { ok: false, t: WHY[r.why] };
-  const big = [...P.b].some(p => p === 5 || p === 4);
-  if (F.f.goal === 'promo') return big && replied ? { ok: true, t: 'Peão promovido' } : null;
+const finFirst = () => cl(new Position(F.start).stm) === F.side; // é o jogador que começa?
+const finN = () => Math.ceil((F.moves.length - (finFirst() ? 0 : 1)) / 2);
+function finBegin() { finPaint(false); if (F.mode === 'treino' && !finFirst() && !F.moves.length) finReply(); }
+// Fim do treino, se houver. "replied": o adversário já respondeu. "e": avaliação, quando o objetivo é aguentar
+function finCheck(P, replied, e) {
+  const { f, side } = F, r = P.result(), me = side === 'w' ? 0 : 1, has = (t, c) => P.b.includes(t + 8 * c);
+  if (f.goal === 'empate') {
+    if (r) return r.win < 0 ? { ok: true, t: 'Empate salvo', why: WHY[r.why] } : { ok: false, t: 'Levaste mate.' };
+    if (!has(1, 1 - me) && !has(5, 1 - me)) return { ok: true, t: 'Empate salvo', why: 'O peão desapareceu.' };
+    if (e !== undefined && (me ? e : -e) > 180) return { ok: false, t: 'Esta posição já se perde. Volta atrás e procura outro lance.' };
+    return replied && finN() >= f.limit ? { ok: true, t: 'Empate salvo', why: 'Aguentaste até ao fim.' } : null;
+  }
+  if (r) return r.win === me ? { ok: true, t: 'Xeque-mate' } : { ok: false, t: r.win < 0 ? 'Empate. ' + WHY[r.why] : 'Levaste mate.' };
+  if (f.goal === 'torre' && !replied && has(4, me) && !has(4, 1 - me)) return { ok: true, t: 'Torre ganha' };
+  if (!replied) return f.goal === 'peao' && has(5, 1 - me) ? { ok: false, t: 'O peão chegou a dama.' } : null;
+  const Q = has(5, me), R = has(4, me);
+  if (f.goal === 'promo' && (Q || R)) return { ok: true, t: 'Peão promovido' };
+  if (f.goal === 'torre') {
+    if (Q || R && !has(4, 1 - me)) return { ok: true, t: Q ? 'Peão promovido' : 'Torre ganha' };
+    const retake = P.legal().some(m => (P.b[TO(m)] & 7) === 4); // as pretas deram a torre pelo peão: ainda se recupera
+    if (!has(1, me) && !retake) return { ok: false, t: 'Perdeste o peão, e sem ele é empate.' };
+  }
+  if (f.goal === 'peao') { if (!Q) return { ok: false, t: 'Perdeste a dama.' }; if (!has(1, 1 - me) && !has(5, 1 - me)) return { ok: true, t: 'Peão ganho' }; }
   return null;
 }
 function finEnd(e) {
@@ -524,45 +542,49 @@ function finEnd(e) {
   if (e.ok && !F.help) { const v = S.fn[F.f.id] || [0, 0]; S.fn[F.f.id] = [v[0] + 1, Math.max(v[1], 100 - n)]; save(); }
   finPaint(true);
 }
-async function finTry(m, dragged) {
-  F.moves.push(bTrain.P.uci(m)); F.arrows = []; F.msg = ''; F.busy = true;
-  const f = F, P = replay(F.moves, F.start); let e = finCheck(P, false);
-  if (e) { F.busy = false; return finEnd(e); }
-  finPaint(!dragged);
-  const n = F.moves.length, [r] = await Promise.all([ask({ start: F.start, moves: F.moves.slice(), ms: 250 }), new Promise(ok => setTimeout(ok, 450))]);
-  if (F !== f || F.moves.length !== n || !F.busy) return;
-  F.busy = false; F.moves.push(r.move); e = finCheck(replay(F.moves, F.start), true);
+function finTry(m, dragged) {
+  F.moves.push(bTrain.P.uci(m)); F.arrows = []; F.msg = '';
+  const e = finCheck(replay(F.moves, F.start), false); if (e) return finEnd(e);
+  finReply(!dragged);
+}
+async function finReply(anim = false) {
+  F.busy = true; finPaint(anim); const tk = F.tk = (F.tk || 0) + 1; // uma resposta antiga não vale para um treino recomeçado
+  const f = F, n = F.moves.length, go = F.f.sf ? evalAt(F.moves.slice(), 350, F.start) : ask({ start: F.start, moves: F.moves.slice(), ms: 250 });
+  const [r] = await Promise.all([go, new Promise(ok => setTimeout(ok, 450))]);
+  if (F !== f || F.tk !== tk || F.moves.length !== n || !F.busy) return;
+  F.busy = false; let e = finCheck(replay(F.moves, F.start), false, r.e); if (e) return finEnd(e);
+  F.moves.push(F.f.sf ? r.p[0] : r.move); e = finCheck(replay(F.moves, F.start), true);
   if (e) finEnd(e); else finPaint(true);
 }
 function finPaint(anim) {
-  const { f, mode, i } = F, ver = mode === 'ver'; modes(mode);
+  const { f, mode, i, side } = F, ver = mode === 'ver', flip = side === 'b', me = `Tu és as ${cn(side)}`; modes(mode);
   $('tName').textContent = f.name; $('tMoves').hidden = true;
   if (ver) {
     const [fen, ar, t] = f.steps[i];
-    bTrain.set(new Position(fen), { flip: false, arrows: ar ? [[sq(ar), sq(ar.slice(2))]] : [] });
-    $('tWho').innerHTML = who('w', 'Tu és as brancas', `<span class="cap">${i + 1} de ${f.steps.length}</span>`);
+    bTrain.set(new Position(fen), { flip, arrows: ar.split(' ').filter(Boolean).map(k => [sq(k), sq(k.slice(2) || k)]) });
+    $('tWho').innerHTML = who(side, me, `<span class="cap">${i + 1} de ${f.steps.length}</span>`);
     $('tSay').innerHTML = `<p>${txt(t)}</p>`;
     $('tBtns').innerHTML = B('prev', 'Anterior', 0, !i) + (i < f.steps.length - 1 ? B('next', 'Seguinte', 1) : B('train', 'Treinar agora', 1));
     return;
   }
-  const P = replay(F.moves, F.start), L = F.moves.length, last = L ? replay(F.moves.slice(0, -1), F.start).fromUci(F.moves[L - 1]) : 0, n = finN(), e = F.end;
-  bTrain.set(P, { last, anim, flip: false, can: e || F.busy ? null : 'w', arrows: F.arrows });
-  $('tWho').innerHTML = who('w', 'Tu és as brancas', `<span class="cap">Lance ${e ? n : n + (F.busy ? 0 : 1)}, objetivo ${f.limit}</span>`);
-  const aim = f.goal === 'mate' ? `Dá mate em ${f.limit} lances ou menos.` : `Promove o peão em ${f.limit} lances ou menos.`;
-  $('tSay').innerHTML = e ? `<p><span class="${e.ok ? 'ok' : 'no'}">${e.ok ? `${e.t} em ${n} ${n === 1 ? 'lance' : 'lances'}!` : 'Empate. '}</span> ${e.ok ? n > f.limit ? `O objetivo era ${f.limit}: tenta ser mais direto.` : '' : e.t}</p>${e.ok && F.help ? '<p>Conseguiste com ajuda. Tenta agora sem ela.</p>' : ''}`
-    : `<p>${F.msg || (L ? F.busy ? 'As pretas estão a pensar…' : 'É a tua vez.' : aim)}</p>${P.half >= 60 ? `<p>${P.half >> 1} de 50 lances sem progresso. Aos 50 é empate.</p>` : ''}`;
-  $('tBtns').innerHTML = e ? B('again', e.ok ? 'Outra posição' : 'Tentar outra vez', 1) + (e.ok ? '' : B('undo', 'Voltar atrás')) + B('lesson', 'Ver a lição') : B('hint', 'Dica', 0, F.busy) + B('undo', 'Voltar atrás', 0, L < 2 || F.busy) + B('again', 'Outra posição');
+  const P = replay(F.moves, F.start), L = F.moves.length, last = L ? replay(F.moves.slice(0, -1), F.start).fromUci(F.moves[L - 1]) : 0, n = finN(), e = F.end, hold = f.goal === 'empate';
+  bTrain.set(P, { last, anim, flip, can: e || F.busy ? null : side, arrows: F.arrows });
+  $('tWho').innerHTML = who(side, me, `<span class="cap">Lance ${e ? n : n + (F.busy ? 0 : 1)}${hold ? ` de ${f.limit}` : `, objetivo ${f.limit}`}</span>`);
+  const aim = f.aim || (f.goal === 'mate' ? `Dá mate em ${f.limit} lances ou menos.` : `Promove o peão em ${f.limit} lances ou menos.`);
+  $('tSay').innerHTML = e ? `<p><span class="${e.ok ? 'ok' : 'no'}">${e.ok ? `${e.t}${hold ? '' : ` em ${n} ${n === 1 ? 'lance' : 'lances'}`}!` : 'Ainda não.'}</span> ${e.ok ? e.why || (n > f.limit ? `O objetivo era ${f.limit}: tenta ser mais direto.` : '') : e.t}</p>${e.ok && F.help ? '<p>Conseguiste com ajuda. Tenta agora sem ela.</p>' : ''}`
+    : `<p>${F.msg || (F.busy ? `As ${cn(side === 'w' ? 'b' : 'w')} estão a pensar…` : L > 1 ? 'É a tua vez.' : aim)}</p>${!hold && P.half >= 60 ? `<p>${P.half >> 1} de 50 lances sem progresso. Aos 50 é empate.</p>` : ''}`;
+  $('tBtns').innerHTML = e ? B('again', e.ok ? 'Outra posição' : 'Tentar outra vez', 1) + (e.ok ? '' : B('undo', 'Voltar atrás')) + B('lesson', 'Ver a lição') : B('hint', 'Dica', 0, F.busy) + B('undo', 'Voltar atrás', 0, L < (finFirst() ? 2 : 3) || F.busy) + B('again', 'Outra posição');
 }
 async function finBtn(a) {
   if (a === 'next') { F.i++; finPaint(); }
   if (a === 'prev') { F.i--; finPaint(); }
   if (a === 'train') finStart(F.f, 'treino');
   if (a === 'lesson') finStart(F.f, 'ver');
-  if (a === 'again') { const bad = F.end && !F.end.ok, st = F.start, k = F.k; finStart(F.f, 'treino'); if (bad) { F.start = st; F.k = k; finPaint(false); } }
-  if (a === 'undo') { do F.moves.pop(); while (F.moves.length % 2); F.end = null; F.help = true; F.arrows = []; F.msg = ''; finPaint(false); }
+  if (a === 'again') { const bad = F.end && !F.end.ok, st = F.start, k = F.k; finStart(F.f, 'treino'); if (bad) { F.start = st; F.k = k; F.moves = []; F.busy = false; finBegin(); } }
+  if (a === 'undo') { do F.moves.pop(); while (F.moves.length && cl(replay(F.moves, F.start).stm) !== F.side); F.end = null; F.help = true; F.arrows = []; F.msg = ''; finPaint(false); }
   if (a === 'hint') {
     const f = F, n = F.moves.length; F.msg = 'A procurar…'; F.busy = true; finPaint(false);
-    const u = (await ask({ start: F.start, moves: F.moves.slice(), ms: 700 })).move;
+    const u = F.f.sf ? (await evalAt(F.moves.slice(), 700, F.start)).p[0] : (await ask({ start: F.start, moves: F.moves.slice(), ms: 700 })).move;
     if (F !== f || F.moves.length !== n) return;
     F.busy = false; F.help = true; const P = replay(F.moves, F.start);
     F.arrows = [[sq(u), sq(u.slice(2))]]; F.msg = `Sugestão: <b>${fmt(P.san(P.fromUci(u)))}</b>.`; finPaint(false);
@@ -756,6 +778,12 @@ function advice() {
   // finais básicos que não acabaram em vitória
   const me = R.g.side === 'w' ? 0 : 8, P = replay(R.g.moves), pc = [...P.b].filter(Boolean), his = pc.filter(p => (p & 8) !== me && (p & 7) !== 6), my = pc.filter(p => (p & 8) === me && (p & 7) !== 6).map(p => p & 7), won = P.result()?.win === (me ? 1 : 0);
   if (!won && !his.length && my.length) { const f = my.filter(x => x === 4).length > 1 ? 'torres' : my.includes(5) ? 'dama' : my.includes(4) ? 'torre' : my.includes(1) ? 'peao' : ''; if (f) out.unshift([`Final: ${FINALS.find(x => x.id === f).name}`, 'f:' + f]); }
+  // torre e peões contra torre, ou só o rei contra um peão
+  const rook = l => l.filter(x => x === 4).length === 1 && l.every(x => x === 4 || x === 1), hp = his.map(p => p & 7), np = l => l.filter(x => x === 1).length;
+  let g = '';
+  if (!won && rook(my) && rook(hp) && np(my) + np(hp) < 4) g = np(my) > np(hp) ? 'lucena' : 'philidor';
+  if (P.result()?.win === (me ? 0 : 1) || R.g.moves.length && !won) if (!my.length && hp.every(x => x === 1 || x === 5)) g = 'defesa';
+  if (g) out.unshift([`Final: ${FINALS.find(x => x.id === g).name}`, 'f:' + g]);
   return out.slice(0, 4);
 }
 function aGraph() {
@@ -843,7 +871,7 @@ function progress() {
   const top = Math.max(1, ...plan), wd = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'], d0 = new Date().getDay();
   $('t-progresso').innerHTML = `<div class="field head"><div class="wrap"><h1>Progresso</h1><div class="cols" style="gap:14px;margin-top:18px"><div class="big">${rating()}<small>o teu nível<br>em desafios</small></div><div class="big">${st}<small>${st === 1 ? 'dia' : 'dias seguidos'} com<br>desafio do dia</small></div></div></div></div>
   <div class="wrap cols"><section class="sec"><h2>Revisões da semana</h2>${plan.some(Boolean) ? `<div class="week">${plan.map((n, i) => `<div><span>${n}</span><i style="height:${n / top * 80}px"></i><span>${i ? wd[(d0 + i) % 7] : 'hoje'}</span></div>`).join('')}</div>` : '<p>Nada para rever. Treina uma abertura e ela aparece aqui no dia certo.</p>'}</section>
-  <section class="sec"><h2>Estratégia e finais</h2>${bar('Lições de estratégia', STRATEGY.filter(l => S.cs[l.id]).length, STRATEGY.length)}${FINALS.map(f => `<div class="stat"><span>${f.name}</span><span></span><span>${S.fn[f.id] ? `melhor: ${100 - S.fn[f.id][1]} lances` : 'por conseguir'}</span></div>`).join('')}</section>
+  <section class="sec"><h2>Estratégia e finais</h2>${bar('Lições de estratégia', STRATEGY.filter(l => S.cs[l.id]).length, STRATEGY.length)}${FINALS.map(f => `<div class="stat"><span>${f.name}</span><span></span><span>${S.fn[f.id] ? f.goal === 'empate' ? 'conseguido' : `melhor: ${100 - S.fn[f.id][1]} lances` : 'por conseguir'}</span></div>`).join('')}</section>
   <section class="sec"><h2>Desafios</h2>${bar('<b>Todos</b>', ok, PZ.length)}${Object.keys(S.ed).length ? bar('Os teus erros', Object.keys(S.ed).length - errOpen().length, Object.keys(S.ed).length) : ''}${Object.entries(THEMES).map(([k, v]) => { const x = PZ.filter(p => p.th === k); return bar(v[0], x.filter(clean).length, x.length); }).join('')}</section>
   <section class="sec"><h2>Aberturas</h2>${bar('<b>Todas</b>', tr, JOBS.length)}${OPENINGS.map(o => { const j = jobs(o); return bar(o.name, j.filter(k => S.ln[k]?.[0]).length, j.length); }).join('')}</section>
   <section class="sec"><h2>Partidas</h2>${gm.length ? gm.map(([n, r]) => `<div class="stat"><span>${n}</span><span></span><span>${r[0]} V · ${r[1]} E · ${r[2]} D</span></div>`).join('') : '<p>Ainda não acabaste nenhuma partida. A primeira aparece aqui.</p>'}

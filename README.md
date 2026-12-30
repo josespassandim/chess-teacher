@@ -1,6 +1,6 @@
 # Escola de xadrez
 
-App de xadrez em português que se instala no telemóvel e funciona sem internet: partidas contra o computador, 11 aberturas, 4 finais, 600 desafios com revisões espaçadas e análise das partidas com o Stockfish.
+App de xadrez em português que se instala no telemóvel e funciona sem internet: partidas contra o computador, 11 aberturas, 12 lições de estratégia, 8 finais, 600 desafios com revisões espaçadas e análise das partidas com o Stockfish, que transforma os teus erros em desafios.
 
 Não precisa de compilação. Serve-se tal como está, por exemplo com o GitHub Pages.
 

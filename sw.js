@@ -1,5 +1,5 @@
 // Guarda todos os ficheiros no aparelho. A versão muda sempre que algum ficheiro muda.
-const PRE = 'escola-xadrez-', NAME = PRE + 'd94b19bf4f';
+const PRE = 'escola-xadrez-', NAME = PRE + '8aa3452266';
 const FILES = ["./", "app.js", "apple-touch-icon.png", "content.js", "engine.js", "figtree.woff2", "finals.js", "icon-192.png", "icon-512.png", "icon-maskable.png", "index.html", "manifest.webmanifest", "openings2.js", "pieces.js", "puzzles.js", "review.js", "strategy.js", "young-serif.woff2"];
 const ENG = 'motor-xadrez-stockfish-19.0.2', ENGF = ['stockfish.js', 'stockfish.wasm'];
 const motor = () => caches.open(ENG).then(async c => { for (const f of ENGF) if (!await c.match(f)) await c.add(f); });
