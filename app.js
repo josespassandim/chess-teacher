@@ -30,8 +30,25 @@ function norm() {
   for (const k in S.pz) { const v = S.pz[k]; if (v.length < 5) S.pz[k] = [v[0] || 0, v[1] || 0, 0, v[1] && !v[0] ? t : 0, 0]; }
 }
 norm();
+// A app pode estar aberta em mais do que uma janela. Antes de gravar, junta o que as outras já guardaram:
+// gravar por cima apagava o progresso feito noutra janela.
+let nt0 = S.nt, game0 = JSON.stringify(S.game), saveBad = false;
+function pull() {
+  let o; try { o = JSON.parse(localStorage.getItem(KEY)); } catch {}
+  if (!o || typeof o !== 'object') return false;
+  if ((o.ep | 0) >= S.ep) {
+    merge(o); // se a outra janela recomeçou do zero, também esvazia esta
+    for (const h of Array.isArray(o.hist) ? o.hist : []) { const k = S.hist.findIndex(x => x.id === h.id); if (k < 0) S.hist.push(h); else if (h.an && !S.hist[k].an && h.moves.join() === S.hist[k].moves.join()) S.hist[k] = h; }
+    S.hist = S.hist.sort((a, b) => b.id - a.id).slice(0, KEEP);
+  }
+  // definições e partida em curso: só mudam as que esta janela não alterou
+  if (S.nt === nt0 && o.nt) S.nt = o.nt;
+  if (JSON.stringify(S.game) === game0) S.game = o.game ?? S.game;
+  return true;
+}
 function save(sync = true) {
-  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {}
+  pull(); nt0 = S.nt; game0 = JSON.stringify(S.game);
+  try { localStorage.setItem(KEY, JSON.stringify(S)); saveBad = false; } catch { saveBad = true; }
   if (sync && cloud) { cDirty = true; clearTimeout(cTimer); cTimer = setTimeout(push, 1200); }
 }
 async function push() {
@@ -349,7 +366,7 @@ let op = null, side = 'w', T = null, F = null, C = null, shelf = 'ab';
 const show3 = id => { for (const x of ['opList', 'opPage', 'trainer']) $(x).hidden = x !== id; };
 function opHome() {
   T = null; F = null; C = null; show3('opList');
-  const n = dueLines().length;
+  const n = dueLines().length, fresh = window.PWA && ![S.ln, S.pz, S.fn, S.cs, S.gm].some(x => Object.keys(x).length);
   const card = id => { const o = OPENINGS.find(x => x.id === id), j = jobs(o), d = j.filter(k => S.ln[k]?.[0]).length;
     return `<button type="button" class="op" data-id="${id}">${mini(replay(o.lines[0].uci.slice(0, { carokann: 4, francesa: 4, indiarei: 6 }[id] || o.n)), o.side === 'b')}<div><h2>${o.name}</h2><p>${txt(o.first)}</p><span class="tag">${d} de ${j.length} treinos</span></div></button>`; };
   const fin = f => `<button type="button" class="op" data-f="${f.id}">${mini(new Position(f.steps[0][0]))}<div><h2>${f.name}</h2><p>${f.say}</p><span class="tag">${S.fn[f.id] ? `Conseguido ${S.fn[f.id][0]}×${f.goal === 'empate' ? '' : ` · melhor: ${100 - S.fn[f.id][1]} lances`}` : 'Por conseguir'}</span></div></button>`;
@@ -357,13 +374,14 @@ function opHome() {
   const INTRO = { ab: 'Onze aberturas, treinadas dos dois lados. O que aprendes volta para rever, cada vez mais espaçado.', es: 'O que fazer quando não há nada para ganhar já. Doze lições curtas, com exercícios no tabuleiro.', fi: 'Poucas peças, muita precisão. Uns ganham-se, outros salvam-se.' };
   $('opList').innerHTML = `<div class="field head"><div class="wrap"><h1>Aprender</h1><p>${INTRO[shelf]}</p></div></div>
     <div class="wrap sec" style="padding-bottom:0"><div class="seg"><button type="button" data-shelf="ab" aria-pressed="${shelf === 'ab'}">Aberturas</button><button type="button" data-shelf="es" aria-pressed="${shelf === 'es'}">Estratégia</button><button type="button" data-shelf="fi" aria-pressed="${shelf === 'fi'}">Finais</button></div>
-    ${shelf === 'ab' && n ? `<div class="due"><p>${n === 1 ? '1 linha' : n + ' linhas'} para rever hoje</p><button type="button" class="btn" data-review>Rever</button></div>` : ''}</div>
+    ${shelf === 'ab' && n ? `<div class="due"><p>${n === 1 ? '1 linha' : n + ' linhas'} para rever hoje</p><button type="button" class="btn" data-review>Rever</button></div>` : ''}${fresh ? `<div class="due"><p>Já treinaste no browser ou noutro aparelho? O progresso não passa sozinho.</p><button type="button" class="btn" data-bring>Trazer</button></div>` : ''}</div>
     <div class="wrap">${shelf === 'ab' ? GROUPS.map(([t, ids]) => `<h2 class="grp">${t}</h2><div class="ops">${ids.map(card).join('')}</div>`).join('') : `<div class="ops">${shelf === 'es' ? STRATEGY.map(les).join('') : FINALS.map(fin).join('')}</div>`}</div>`;
 }
 $('opList').onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.shelf) { shelf = d.shelf; opHome(); }
   else if ('review' in d) reviewNext();
+  else if ('bring' in d) { location.hash = 'progresso'; setTimeout(() => { const x = document.querySelector('#t-progresso details'); x.open = true; x.scrollIntoView({ block: 'start' }); }, 80); }
   else if (d.c) courseStart(STRATEGY.find(l => l.id === d.c));
   else if (d.f) finStart(FINALS.find(f => f.id === d.f), 'ver');
   else { op = OPENINGS.find(o => o.id === d.id); side = op.side; opView(); scrollTo(0, 0); }
@@ -878,7 +896,8 @@ function progress() {
   ${S.hist.length ? `<div class="lines"><div>${S.hist.map(h => `<button type="button" data-h="${h.id}"><span><b>${h.w > 0 ? 'Vitória' : h.w < 0 ? 'Derrota' : 'Empate'} contra ${LV[h.level - 1][0]}</b><small>${new Date(h.id).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' })}, ${(h.moves.length + 1) >> 1} lances com as ${cn(h.side)}</small></span><em class="${h.acc ? 'done' : ''}">${h.acc ? h.acc + '% de precisão' : 'Analisar'}</em></button>`).join('')}</div></div>` : ''}</section>
   <section class="sec"><h2>Definições</h2><div><span class="lab">Notação dos lances</span><div class="seg"><button type="button" data-n="pt" aria-pressed="${S.nt === 'pt'}">Portuguesa (Cf3)</button><button type="button" data-n="en" aria-pressed="${S.nt === 'en'}">Inglesa (Nf3)</button></div></div>
   ${window.PWA ? `<p>${PWA.waiting ? 'Há uma versão nova da app.' : PWA.ready ? '<span style="color:var(--ok);font-weight:700">Pronta a usar sem internet.</span>' : 'A guardar a app para usar sem internet…'}</p>${PWA.waiting ? '<button type="button" class="btn go" data-update>Atualizar agora</button>' : ''}` : ''}
-  <details><summary>Passar o progresso para outro aparelho</summary><div style="display:grid;gap:10px;padding-top:10px"><p>Copia o código aqui e cola-o na app do outro aparelho. O progresso junta-se, não se apaga.</p>
+  ${saveBad ? '<p class="no" style="color:var(--no);font-weight:600">Este browser não está a deixar guardar o progresso. Copia o código abaixo para não o perderes.</p>' : ''}
+  <details><summary>Passar o progresso para outro aparelho</summary><div style="display:grid;gap:10px;padding-top:10px"><p>Copia o código aqui e cola-o na app do outro aparelho. O progresso junta-se, não se apaga. No iPhone, o Safari e a app instalada também contam como dois aparelhos.</p>
   <button type="button" class="btn" data-copy>Copiar o meu código</button>
   <label class="lab" for="codeIn" style="margin:0">Colar um código</label><textarea id="codeIn" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="EX1.…"></textarea>
   <button type="button" class="btn" data-paste>Juntar este progresso</button><p id="codeMsg" aria-live="polite"></p></div></details>
@@ -929,6 +948,17 @@ document.querySelector('nav').onclick = e => { // tocar outra vez em Aprender vo
   if (e.target.closest('a')?.hash === '#aberturas' && tab === 'aberturas') { clearTimeout(tTimer); op = null; opHome(); scrollTo(0, 0); }
 };
 addEventListener('hashchange', route);
+function refresh() {
+  if (!pull()) return;
+  nt0 = S.nt; const g = JSON.stringify(S.game);
+  if (g !== game0 && S.game && !think && !R) { G = S.game; view = -1; gNote = ''; gArrow = []; if (tab === 'jogar') gReply(); }
+  game0 = g; badges();
+  // não mexe num treino, desafio ou análise a meio
+  if (tab === 'progresso' && !document.querySelector('#t-progresso details[open]')) progress();
+  if (tab === 'aberturas' && !T && !F && !C) { if (op) opView(); else opHome(); }
+}
+addEventListener('storage', e => { if (e.key === KEY) refresh(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 // Partidas analisadas antes de existirem estes desafios
 for (const h of S.hist) if (h.an && !h.hv) { R = { g: { ...h, sans: [] }, e: h.an.e, p: h.an.p }; try { aJudge(); harvest(); } catch {} h.hv = 1; R = null; }
 save(false);
