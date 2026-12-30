@@ -1,0 +1,31 @@
+{
+ "name": "Escola de xadrez",
+ "short_name": "Xadrez",
+ "description": "Aberturas, finais, desafios e partidas de xadrez, sem internet.",
+ "lang": "pt-PT",
+ "id": "./",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "any",
+ "background_color": "#1b489b",
+ "theme_color": "#1b489b",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-maskable.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
