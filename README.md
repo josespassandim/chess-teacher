@@ -16,6 +16,7 @@ Não precisa de compilação. Serve-se tal como está, por exemplo com o GitHub 
 | `engine.js` | Regras do xadrez e adversário |
 | `app.js`, `index.html` | Interface e progresso |
 | `content.js`, `openings2.js` | Aberturas e temas |
+| `strategy.js` | Curso de estratégia |
 | `finals.js`, `puzzles.js` | Finais e desafios |
 | `review.js` | Classificação e explicação dos erros |
 | `sw.js` | Funcionamento sem internet |

@@ -116,6 +116,7 @@ nav a[aria-current]{color:var(--blue);box-shadow:inset 0 3px 0 var(--sun)}
 .op{display:flex;gap:16px;text-align:left;background:none;border:0;border-bottom:1.5px solid var(--line);padding:18px 16px;width:100%;align-items:flex-start}
 .op h2{font-size:23px;margin-bottom:4px}.op p{font-size:15px;color:var(--soft)}
 .op .tag{display:block;font-weight:600;font-size:14px;margin-top:6px;color:var(--ink)}
+.op .tag.done{color:var(--ok)}
 @media(min-width:760px){.ops{grid-template-columns:1fr 1fr}}
 .grp{padding:22px 16px 4px;font-size:24px}
 .due{display:flex;align-items:center;gap:12px;background:var(--sun);color:#10214a;border-radius:14px;padding:12px 14px}.due p{flex:1;font-weight:600;line-height:1.3}.due .btn{background:#10214a;border-color:#10214a;color:#fff}
@@ -272,6 +273,7 @@ if ('serviceWorker' in navigator) {
 <script src="content.js"></script>
 <script src="openings2.js"></script>
 <script src="finals.js"></script>
+<script src="strategy.js"></script>
 <script src="puzzles.js"></script>
 <script src="review.js"></script>
 <script src="app.js"></script>
